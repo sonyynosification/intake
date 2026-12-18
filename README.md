@@ -43,6 +43,7 @@ Send the token as `Authorization: Bearer <token>`.
 | `POST /requests` | write | Save the body, any valid JSON up to 1 MB |
 | `GET /requests` | read | List, newest first |
 | `GET /requests/{id}` | read | Get one |
+| `/mcp` | read | MCP server, see below |
 | `GET /health` | none | Check that the service and database work |
 
 **Saving** takes two optional query parameters: `source`, a label for where the request came from, and `id`, your own unique id. The response is `201` with the `id` and `received_at`. Sending an `id` that is already saved returns `200` with the original's details and stores nothing new, so it is safe to retry.
@@ -69,6 +70,17 @@ Add a **Get Contents of URL** action:
 - **Request Body:** JSON, then add your fields
 
 Shortcuts may not stop on an error response, so check that the result contains an `id` if you need to know it was saved. Remove the token before sharing the Shortcut.
+
+## MCP
+
+`/mcp` is an MCP server (streamable HTTP) with one read-only tool, `list_requests`. It takes the same `source`, `limit` and `before` as `GET /requests`, with a default limit of 20. To add it to Claude Code:
+
+```sh
+claude mcp add --transport http intake https://your-domain/mcp \
+  --header "Authorization: Bearer $READ_TOKEN"
+```
+
+Clients that only support OAuth sign-in can't connect, because access is by token. Saved payloads reach the model as they were sent, so only give the write token to senders you trust.
 
 ## Test
 

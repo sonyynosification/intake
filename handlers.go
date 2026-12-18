@@ -32,6 +32,7 @@ func newHandler(s *store, writeToken, readToken string) http.Handler {
 	mux.HandleFunc("POST /requests", requireToken(writeToken, a.create))
 	mux.HandleFunc("GET /requests", requireToken(readToken, a.list))
 	mux.HandleFunc("GET /requests/{id}", requireToken(readToken, a.get))
+	mux.HandleFunc("/mcp", requireToken(readToken, newMCPHandler(a).ServeHTTP))
 	mux.HandleFunc("GET /health", a.health)
 	return mux
 }
@@ -79,41 +80,62 @@ func (a *api) create(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, status, map[string]string{"id": rec.ID, "received_at": rec.ReceivedAt})
 }
 
+var (
+	errBadLimit  = errors.New("limit must be from 1 to 100")
+	errBadBefore = errors.New("before must be a next_before value from an earlier page")
+)
+
+type page struct {
+	Items      []record `json:"items"`
+	NextBefore *string  `json:"next_before"`
+}
+
 func (a *api) list(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
-	limit, before := defaultLimit, int64(0)
+	limit := defaultLimit
 	if v := q.Get("limit"); v != "" {
-		n, err := strconv.Atoi(v)
-		if err != nil || n < 1 || n > maxLimit {
-			writeError(w, http.StatusBadRequest, "limit must be from 1 to 100")
-			return
-		}
-		limit = n
+		// Text that is not a number becomes 0, which page rejects.
+		limit, _ = strconv.Atoi(v)
 	}
-	if v := q.Get("before"); v != "" {
-		n, err := strconv.ParseInt(v, 10, 64)
-		if err != nil || n < 1 {
-			writeError(w, http.StatusBadRequest, "before must be a next_before value from an earlier page")
-			return
-		}
-		before = n
-	}
-
 	ctx, cancel := context.WithTimeout(r.Context(), dbTimeout)
 	defer cancel()
-	// One extra row tells us whether there is another page.
-	recs, err := a.store.list(ctx, q.Get("source"), before, limit+1)
+	p, err := a.page(ctx, q.Get("source"), q.Get("before"), limit)
+	if errors.Is(err, errBadLimit) || errors.Is(err, errBadBefore) {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
 	if err != nil {
 		serverError(w, "list", err)
 		return
 	}
-	var next *string
-	if len(recs) > limit {
-		recs = recs[:limit]
-		s := strconv.FormatInt(recs[limit-1].seq, 10)
-		next = &s
+	writeJSON(w, http.StatusOK, p)
+}
+
+// page is the listing shared by the HTTP API and the MCP tool.
+func (a *api) page(ctx context.Context, source, before string, limit int) (page, error) {
+	if limit < 1 || limit > maxLimit {
+		return page{}, errBadLimit
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"items": recs, "next_before": next})
+	var seq int64
+	if before != "" {
+		n, err := strconv.ParseInt(before, 10, 64)
+		if err != nil || n < 1 {
+			return page{}, errBadBefore
+		}
+		seq = n
+	}
+	// One extra row tells us whether there is another page.
+	recs, err := a.store.list(ctx, source, seq, limit+1)
+	if err != nil {
+		return page{}, err
+	}
+	p := page{Items: recs}
+	if len(recs) > limit {
+		p.Items = recs[:limit]
+		next := strconv.FormatInt(recs[limit-1].seq, 10)
+		p.NextBefore = &next
+	}
+	return p, nil
 }
 
 func (a *api) get(w http.ResponseWriter, r *http.Request) {

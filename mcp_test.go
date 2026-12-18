@@ -94,3 +94,31 @@ func TestMCPNeedsReadToken(t *testing.T) {
 		t.Error("connected with the write token")
 	}
 }
+
+func TestMCPURLToken(t *testing.T) {
+	h := newTestHandler(t)
+	srv := httptest.NewServer(h)
+	defer srv.Close()
+	client := mcp.NewClient(&mcp.Implementation{Name: "test", Version: "1"}, nil)
+	session, err := client.Connect(context.Background(),
+		&mcp.StreamableClientTransport{Endpoint: srv.URL + "/mcp?token=" + testRead}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer session.Close()
+	res, err := session.CallTool(context.Background(), &mcp.CallToolParams{Name: "list_requests"})
+	if err != nil || res.IsError {
+		t.Fatalf("call: %v %v", res, err)
+	}
+
+	for _, tt := range []struct{ name, method, path string }{
+		{"wrong token", "POST", "/mcp?token=nope"},
+		{"empty token", "POST", "/mcp?token="},
+		{"write token", "POST", "/mcp?token=" + testWrite},
+		{"URL token outside /mcp", "GET", "/requests?token=" + testRead},
+	} {
+		if code, _ := call(h, tt.method, tt.path, "", `{}`); code != 401 {
+			t.Errorf("%s: got %d, want 401", tt.name, code)
+		}
+	}
+}

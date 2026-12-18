@@ -80,7 +80,9 @@ claude mcp add --transport http intake https://your-domain/mcp \
   --header "Authorization: Bearer $READ_TOKEN"
 ```
 
-Clients that only support OAuth sign-in can't connect, because access is by token. Saved payloads reach the model as they were sent, so only give the write token to senders you trust.
+For clients that only take a URL, use `https://your-domain/mcp?token=<READ_TOKEN>`. Treat that whole URL as a password: anyone who has it can read every saved request, and proxies may log it. To revoke it, change `READ_TOKEN` and restart.
+
+Clients that only support OAuth sign-in can't connect. Saved payloads reach the model as they were sent, so only give the write token to senders you trust.
 
 ## Test
 

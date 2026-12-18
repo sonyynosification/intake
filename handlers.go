@@ -32,7 +32,7 @@ func newHandler(s *store, writeToken, readToken string) http.Handler {
 	mux.HandleFunc("POST /requests", requireToken(writeToken, a.create))
 	mux.HandleFunc("GET /requests", requireToken(readToken, a.list))
 	mux.HandleFunc("GET /requests/{id}", requireToken(readToken, a.get))
-	mux.HandleFunc("/mcp", requireToken(readToken, newMCPHandler(a).ServeHTTP))
+	mux.HandleFunc("/mcp", requireTokenOrURL(readToken, newMCPHandler(a).ServeHTTP))
 	mux.HandleFunc("GET /health", a.health)
 	return mux
 }
